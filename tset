@@ -1,0 +1,194 @@
+local RS = game:GetService("RunService")
+local Camera = workspace.CurrentCamera
+local LocalPlayer = game.Players.LocalPlayer
+
+local V2 = Vector2.new
+local ROUND = math.round
+
+local Library = {}
+Library.__index = Library
+
+-- Line erstellen
+function Library:NewLine()
+	local l = Drawing.new("Line")
+	l.Visible = false
+	l.Color = Color3.fromRGB(0, 255, 0)
+	l.Transparency = 1
+	l.Thickness = 1.5
+	return l
+end
+
+-- Skeleton Klasse
+local Skeleton = {
+	Removed = false,
+	Player = nil,
+	Visible = false,
+	Lines = {},
+	Color = Color3.fromRGB(0, 255, 0),
+	Alpha = 1,
+	Thickness = 1.5
+}
+Skeleton.__index = Skeleton
+
+-- Bone-Verbindungen (funktioniert perfekt für R6 + R15)
+local R15_Bones = {
+	{"Head", "UpperTorso"},
+	{"UpperTorso", "LowerTorso"},
+	{"UpperTorso", "LeftUpperArm"}, {"LeftUpperArm", "LeftLowerArm"}, {"LeftLowerArm", "LeftHand"},
+	{"UpperTorso", "RightUpperArm"}, {"RightUpperArm", "RightLowerArm"}, {"RightLowerArm", "RightHand"},
+	{"LowerTorso", "LeftUpperLeg"}, {"LeftUpperLeg", "LeftLowerLeg"}, {"LeftLowerLeg", "LeftFoot"},
+	{"LowerTorso", "RightUpperLeg"}, {"RightUpperLeg", "RightLowerLeg"}, {"RightLowerLeg", "RightFoot"}
+}
+
+local R6_Bones = {
+	{"Head", "Torso"},
+	{"Torso", "Left Arm"}, {"Torso", "Right Arm"},
+	{"Torso", "Left Leg"}, {"Torso", "Right Leg"}
+}
+
+function Skeleton:UpdateStructure()
+	if not self.Player.Character then return end
+	self:RemoveLines()
+
+	local Character = self.Player.Character
+	local Humanoid = Character:FindFirstChildOfClass("Humanoid")
+	if not Humanoid then return end
+
+	local bones = (Humanoid.RigType == Enum.HumanoidRigType.R15) and R15_Bones or R6_Bones
+
+	for _, pair in ipairs(bones) do
+		local partA = Character:FindFirstChild(pair[1])
+		local partB = Character:FindFirstChild(pair[2])
+
+		if partA and partB then
+			table.insert(self.Lines, {
+				Library:NewLine(),   -- die Line
+				pair[1],             -- Name Part A
+				pair[2]              -- Name Part B
+			})
+		end
+	end
+end
+
+function Skeleton:SetVisible(state)
+	self.Visible = state
+	for _, data in ipairs(self.Lines) do
+		data[1].Visible = state
+	end
+end
+
+function Skeleton:SetColor(color)
+	self.Color = color
+	for _, data in ipairs(self.Lines) do
+		data[1].Color = color
+	end
+end
+
+function Skeleton:SetAlpha(alpha)
+	self.Alpha = alpha
+	for _, data in ipairs(self.Lines) do
+		data[1].Transparency = alpha
+	end
+end
+
+function Skeleton:SetThickness(thickness)
+	self.Thickness = thickness
+	for _, data in ipairs(self.Lines) do
+		data[1].Thickness = thickness
+	end
+end
+
+function Skeleton:Update()
+	if self.Removed then return end
+
+	local Character = self.Player.Character
+	if not Character then
+		self:SetVisible(false)
+		return
+	end
+
+	local Humanoid = Character:FindFirstChildOfClass("Humanoid")
+	if not Humanoid or Humanoid.Health <= 0 then
+		self:SetVisible(false)
+		return
+	end
+
+	if #self.Lines == 0 then
+		self:UpdateStructure()
+	end
+
+	for _, data in ipairs(self.Lines) do
+		local line = data[1]
+		local partAName = data[2]
+		local partBName = data[3]
+
+		local partA = Character:FindFirstChild(partAName)
+		local partB = Character:FindFirstChild(partBName)
+
+		if partA and partB then
+			local posA, onA = Camera:WorldToViewportPoint(partA.Position)
+			local posB, onB = Camera:WorldToViewportPoint(partB.Position)
+
+			if onA and onB then
+				line.From = V2(ROUND(posA.X), ROUND(posA.Y))
+				line.To   = V2(ROUND(posB.X), ROUND(posB.Y))
+				line.Visible = true
+			else
+				line.Visible = false
+			end
+		else
+			line.Visible = false
+		end
+	end
+end
+
+function Skeleton:Toggle()
+	self.Visible = not self.Visible
+
+	if self.Visible then
+		self:UpdateStructure()
+		self:SetVisible(true)
+
+		local conn
+		conn = RS.Heartbeat:Connect(function()
+			if not self.Visible then
+				conn:Disconnect()
+				return
+			end
+			self:Update()
+		end)
+	else
+		self:SetVisible(false)
+	end
+end
+
+function Skeleton:RemoveLines()
+	for _, data in ipairs(self.Lines) do
+		data[1]:Remove()
+	end
+	self.Lines = {}
+end
+
+function Skeleton:Remove()
+	self.Removed = true
+	self:RemoveLines()
+end
+
+function Library:NewSkeleton(Player, Visible, Color, Alpha, Thickness)
+	if not Player then error("Missing Player argument (#1)") end
+
+	local s = setmetatable({}, Skeleton)
+	s.Player = Player
+
+	if Color then s:SetColor(Color) end
+	if Alpha then s:SetAlpha(Alpha) end
+	if Thickness then s:SetThickness(Thickness) end
+
+	if Visible then
+		s:Toggle()
+	end
+
+	return s
+end
+
+return Library
